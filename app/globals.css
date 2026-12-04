@@ -142,11 +142,23 @@ a { color: inherit; }
 .step-title { flex: 1; font-weight: 600; font-size: 15px; }
 .step-note { font-size: 13px; color: var(--grey); text-align: right; }
 
-.pad-grid { display: grid; grid-template-columns: repeat(3, 64px); gap: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pad-grid { display: grid; grid-template-columns: repeat(3, 58px); gap: 4px; touch-action: none; user-select: none; -webkit-user-select: none; flex: none; }
 .drive {
-  width: 64px; height: 64px; border: none; background: var(--ink);
+  width: 58px; height: 58px; border: none; background: var(--ink); position: relative;
   display: flex; align-items: center; justify-content: center;
   touch-action: none; -webkit-touch-callout: none;
+}
+.keycap {
+  position: absolute; top: 3px; right: 5px;
+  font-size: 11px; font-weight: 700; color: var(--soft); font-family: ui-monospace, monospace;
+}
+.keycap.dark { color: #4a4a48; }
+.speed-row { display: flex; align-items: center; gap: 4px; }
+.speed-name { width: 40px; font-size: 12px; font-weight: 600; color: var(--grey); }
+.speed-btn {
+  position: relative; flex: 1; height: 44px; min-width: 44px;
+  border: 1.5px solid var(--ink); background: none; color: var(--ink);
+  font-size: 20px; font-weight: 600;
 }
 .drive.active { background: var(--blue); }
 .drive.stop { background: var(--pink); color: var(--ink); font-weight: 700; font-size: 13px; }

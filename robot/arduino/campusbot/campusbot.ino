@@ -1,12 +1,13 @@
 // CampusBot: Arduino Nano firmware
-// Reads one-letter commands from the Raspberry Pi over USB serial
+// Reads commands from the Raspberry Pi over USB serial (115200 baud)
 // and drives two DC motors through an L298N, plus the lid lock.
 //
-//   F forward   B back   L left   R right   S stop
-//   K lock lid  U unlock lid   O order started (blink)
+//   M<left>,<right>   wheel power -255..255, e.g. M180,-180 (from /cmd_vel)
+//   S stop    K lock lid    U unlock lid    O order started (blink)
+//   F B L R   forward, back, left, right at fixed power (for bench tests)
 //
 // Safety: if no drive command arrives for 500 ms, the motors stop.
-// The app resends the command every 200 ms while an arrow is held.
+// The app resends the command every 200 ms while a key is held.
 //
 // Change the pins below to match your wiring.
 
@@ -59,6 +60,7 @@ void blink(int times) {
 
 void setup() {
   Serial.begin(115200);
+  Serial.setTimeout(20);
   pinMode(ENA, OUTPUT); pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);
   pinMode(ENB, OUTPUT); pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);
   pinMode(LED, OUTPUT);
@@ -71,6 +73,18 @@ void loop() {
   while (Serial.available()) {
     char c = Serial.read();
     switch (c) {
+      case 'M': {
+        // M<left>,<right> then newline
+        String line = Serial.readStringUntil('\n');
+        int comma = line.indexOf(',');
+        if (comma > 0) {
+          int left = constrain(line.substring(0, comma).toInt(), -255, 255);
+          int right = constrain(line.substring(comma + 1).toInt(), -255, 255);
+          motors(left, right);
+          lastDrive = millis();
+        }
+        break;
+      }
       case 'F': motors(SPEED, SPEED); lastDrive = millis(); break;
       case 'B': motors(-SPEED, -SPEED); lastDrive = millis(); break;
       case 'L': motors(-TURN_SPEED, TURN_SPEED); lastDrive = millis(); break;

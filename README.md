@@ -115,22 +115,15 @@ No Arduino handy? Add `--no-serial` and the Pi just prints the commands it would
 1. Open the app on a phone. Tap **Iya Moria**, add jollof rice and dodo, tap **Checkout**.
 2. Pick where to meet (for example Faculty of Engineering), type a phone number, tap **Place order and send robot**. The robot gets the order straight away; the Nano's LED blinks.
 3. The tracking screen moves through *Robot started → Picked up, lid locked → On the way* by itself.
-4. **Hold** the arrows to drive the robot to the person (on a laptop the arrow keys work too, space bar stops). Let go and it stops.
+4. **Hold** a key on the control pad to drive the robot to the person. The pad uses the ROS 2 `teleop_twist_keyboard` keys (`u i o / j k l / m , .`, with `q z w x e c` for speed), and on a laptop you can press the real keys. Let go and it stops.
 5. Tap **The robot reached me**. The yellow screen shows the 4-digit code.
 6. Tap **Unlock the lid**. The lid opens. Tap **New order** to reset for the next run.
 
 If the robot isn't connected, the app still runs the whole flow in demo mode, so the pitch never stalls.
 
-### Commands the robot understands
+### How driving works
 
-The Pi sends one letter at a time to the Nano:
-
-| Letter | Meaning |
-|---|---|
-| `F` `B` `L` `R` | forward, back, turn left, turn right |
-| `S` | stop |
-| `K` / `U` | lock / unlock the lid |
-| `O` | new order (blinks the LED) |
+The control pad sends the same `/cmd_vel` Twist that ROS 2 `teleop_twist_keyboard` would, starting at 0.5 m/s and 1.0 rad/s. The Pi converts it to left and right wheel power for the Nano. Key map, message formats and tuning are in [INTEGRATION.md](INTEGRATION.md).
 
 For safety the Nano stops the motors if no drive command comes in for half a second, so a dropped connection never leaves the robot running.
 

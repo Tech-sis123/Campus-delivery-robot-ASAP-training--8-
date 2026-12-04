@@ -57,31 +57,61 @@ Power notes:
 
 ## 4. The commands
 
+### Driving uses the ROS 2 teleop keys
+
+The app's control pad is a copy of ROS 2 [`teleop_twist_keyboard`](https://github.com/ros2/teleop_twist_keyboard): same keys, same starting speeds, same maths. So the robot moves exactly as it would if you drove it from a ROS 2 terminal.
+
+```
+   u    i    o          u  forward + turn left    i  forward    o  forward + turn right
+   j    k    l          j  turn left on the spot  k  stop       l  turn right on the spot
+   m    ,    .          m  back + turn            ,  back       .  back + turn the other way
+```
+
+| Key | Speed change (same as teleop) |
+|---|---|
+| `q` / `z` | all speeds up / down 10% |
+| `w` / `x` | forward speed only, up / down 10% |
+| `e` / `c` | turning speed only, up / down 10% |
+
+Starting speeds: **0.5 m/s** forward, **1.0 rad/s** turning. On a laptop the real keys work; on a phone, tap the pad. Holding a key resends it every 200 ms; letting go sends `k`.
+
 ### Laptop → Pi (JSON over WebSocket)
 
 | Message | When it is sent |
 |---|---|
 | `{"type":"start","orderId":"0141","vendor":"Iya Moria","dropPoint":"Jaja Hall"}` | Someone placed an order |
 | `{"type":"lock"}` | The item is loaded, lock the lid |
-| `{"type":"drive","dir":"forward"}` | Arrow held. `dir` is `forward`, `back`, `left`, `right` or `stop` |
+| `{"type":"cmd_vel", "key":"i", "linear":{"x":0.5,"y":0,"z":0}, "angular":{"x":0,"y":0,"z":0}, "speed":0.5, "turn":1.0}` | A teleop key was pressed. `linear` and `angular` are exactly the `geometry_msgs/Twist` that teleop would publish on `/cmd_vel` |
 | `{"type":"unlock"}` | The buyer entered the right code |
-
-While an arrow is held, the app sends the same `drive` message **every 200 ms**. When it is released, it sends `stop`.
 
 ### Pi → Nano (USB serial, 115200 baud)
 
-| Letter | Action |
-|---|---|
-| `F` | Forward |
-| `B` | Back |
-| `L` | Turn left (spins in place) |
-| `R` | Turn right (spins in place) |
-| `S` | Stop |
-| `K` | Lock lid |
-| `U` | Unlock lid |
-| `O` | New order (blinks the onboard LED 3 times) |
+The Pi turns each Twist into left and right wheel power with the standard two-wheel formula:
 
-**Safety:** the Nano stops the motors by itself if no drive letter arrives for 500 ms. So if Wi-Fi drops or the app closes mid-drive, the robot stops. Do not remove this.
+```
+left  = linear.x − angular.z × wheel_sep / 2
+right = linear.x + angular.z × wheel_sep / 2
+```
+
+then scales it so `--max-speed` m/s is full power (255).
+
+| Command | Action |
+|---|---|
+| `M<left>,<right>` + newline | Wheel power, −255 to 255. `M212,212` is straight ahead, `M-70,70` spins left |
+| `S` | Stop |
+| `K` / `U` | Lock / unlock the lid |
+| `O` | New order (blinks the onboard LED 3 times) |
+| `F` `B` `L` `R` | Fixed-power forward, back, left, right. Only for bench tests from the Serial Monitor |
+
+**Tune it to your robot** with three settings on `robot_client.py`:
+
+| Setting | Default | What to set |
+|---|---|---|
+| `--wheel-sep` | `0.20` | Distance between the two wheels, in metres. Measure centre to centre |
+| `--max-speed` | `0.60` | How fast a wheel goes at full power, in m/s. Drive at full power for 2 s and measure the distance |
+| `--min-power` | `70` | The lowest power that still turns your motors. Raise it if the robot hums but won't turn on the spot |
+
+**Safety:** the Nano stops the motors by itself if no drive command arrives for 500 ms. So if Wi-Fi drops or the app closes mid-drive, the robot stops. Do not remove this.
 
 ### Pi → Laptop (optional)
 
@@ -124,7 +154,7 @@ Test one link at a time. Don't move on until each step works.
 1. Plug the Nano into a laptop and open the Arduino IDE Serial Monitor at **115200 baud**, with line ending set to **No line ending**.
 2. Lift the robot so the wheels are off the table.
 3. Type `F` and press Enter. Both wheels spin forward for half a second, then stop (that's the safety timeout working).
-4. Try `B`, `L`, `R`. Then `U` and `K` for the lid.
+4. Try `B`, `L`, `R`, and `M150,-150` (spin right). Then `U` and `K` for the lid.
 5. A wheel spins the wrong way? Swap that motor's two wires on the L298N.
 6. **Close the Serial Monitor** when done, or the Pi can't open the port later.
 
@@ -142,7 +172,7 @@ python3 robot_client.py --server "ws://192.168.1.20:3000/ws?role=robot" --no-ser
 
 - The Pi prints `[ws] connected`, the laptop prints `Robot connected`, and the app's status bar turns green.
 - Place an order on the phone. The Pi prints `[order] ...` and `-> O`.
-- Hold an arrow on the tracking screen. The Pi prints `-> F` repeatedly, then `-> S` on release.
+- Hold the `i` key on the tracking screen. The Pi prints `[cmd_vel] key 'i': linear.x=0.5 angular.z=0` and `-> M212,212` repeatedly, then `-> S` when you let go.
 
 **Step 4: Everything together**
 
@@ -154,16 +184,16 @@ python3 robot_client.py --server "ws://192.168.1.20:3000/ws?role=robot"
 
 The Pi finds the Nano by itself. If it picks the wrong port, add `--port /dev/ttyUSB0` (clones) or `--port /dev/ttyACM0` (originals).
 
-Wheels still off the table: place an order, hold the arrows, tap **The robot reached me**, then **Unlock the lid**. Then put it on the floor and drive it for real.
+Wheels still off the table: place an order, hold the keys, tap **The robot reached me**, then **Unlock the lid**. Then put it on the floor, drive it for real, and tune `--wheel-sep`, `--max-speed` and `--min-power` (section 4) until `i` drives straight and `j` / `l` turn cleanly.
 
 ## 7. Using ROS 2 instead
 
-If your Pi already runs ROS 2 (as in the ASAP sessions), you can skip the Nano letter protocol and turn the app's commands into `/cmd_vel`. Keep the laptop server as it is and replace `robot_client.py` with a node like the one below.
+If your Pi runs ROS 2 (as in the ASAP sessions), you don't need the Nano maths at all: the app already sends the exact `/cmd_vel` Twist, so a small node can publish it as it is. Keep the laptop server and replace `robot_client.py` with something like this.
 
-> This example is a starting point and has **not been tested on the robot**. Check speeds and topic names against your setup.
+> A starting point, **not yet tested on the robot**. Check the topic names against your setup.
 
 ```python
-# ros2_bridge.py: app commands -> /cmd_vel and /lid_cmd
+# ros2_bridge.py: CampusBot app -> /cmd_vel (geometry_msgs/Twist) and /lid_cmd
 import asyncio, json, threading
 import rclpy
 from rclpy.node import Node
@@ -172,31 +202,33 @@ from std_msgs.msg import Bool
 import websockets
 
 SERVER = "ws://192.168.1.20:3000/ws?role=robot"
-SPEED, TURN = 0.2, 1.0  # m/s, rad/s
-MOVES = {"forward": (SPEED, 0), "back": (-SPEED, 0), "left": (0, TURN), "right": (0, -TURN), "stop": (0, 0)}
 
 class Bridge(Node):
     def __init__(self):
         super().__init__("campusbot_bridge")
-        self.cmd = self.create_publisher(Twist, "/cmd_vel", 10)
-        self.lid = self.create_publisher(Bool, "/lid_cmd", 10)  # True = open
+        self.cmd = self.create_publisher(Twist, "cmd_vel", 10)
+        self.lid = self.create_publisher(Bool, "lid_cmd", 10)  # True = open
 
-    def drive(self, dir):
-        lin, ang = MOVES[dir]
-        t = Twist(); t.linear.x = float(lin); t.angular.z = float(ang)
+    def publish_twist(self, m):
+        t = Twist()
+        t.linear.x, t.linear.y, t.linear.z = (float(m["linear"][k]) for k in "xyz")
+        t.angular.x, t.angular.y, t.angular.z = (float(m["angular"][k]) for k in "xyz")
         self.cmd.publish(t)
+
+    def stop(self):
+        self.cmd.publish(Twist())
 
 async def run(node):
     async for ws in websockets.connect(SERVER):
         try:
             async for raw in ws:
                 msg = json.loads(raw)
-                if msg["type"] == "drive" and msg.get("dir") in MOVES:
-                    node.drive(msg["dir"])
+                if msg["type"] == "cmd_vel":
+                    node.publish_twist(msg)
                 elif msg["type"] in ("lock", "unlock"):
                     node.lid.publish(Bool(data=msg["type"] == "unlock"))
         except websockets.ConnectionClosed:
-            node.drive("stop")
+            node.stop()
 
 def main():
     rclpy.init()
@@ -207,6 +239,8 @@ def main():
 if __name__ == "__main__":
     main()
 ```
+
+To check it matches: run `ros2 topic echo /cmd_vel` and press the same key in the app and in `ros2 run teleop_twist_keyboard teleop_twist_keyboard`. The messages should be identical.
 
 Keep a stop-on-silence timeout in whatever node reads `/cmd_vel`, the same way the Nano does.
 
@@ -219,7 +253,10 @@ Keep a stop-on-silence timeout in whatever node reads `/cmd_vel`, the same way t
 | `No Arduino found` | USB cable is charge-only, or the Nano isn't plugged in. Try another cable. Run `ls /dev/tty*` to see the port. |
 | `Permission denied: /dev/ttyUSB0` | Run `sudo usermod -aG dialout $USER`, then log out and back in. |
 | Port busy | The Arduino IDE Serial Monitor is still open somewhere. Close it. |
-| Wheels twitch and stop | Normal if you tap an arrow. Hold it to keep driving. |
+| Wheels twitch and stop | Normal if you tap a key. Hold it to keep driving. |
+| Robot won't turn on the spot (`j`, `l`) | Raise `--min-power`, e.g. to 100. |
+| `i` curves to one side | One motor is weaker. Lower `--max-speed` a little, or check the wheel and wiring on the strong side. |
+| Turns feel too fast or too slow | Measure and set `--wheel-sep`, or use `e` / `c` in the app. |
 | Motors don't move at all | Missing common ground, ENA/ENB jumpers still on, or battery too flat. |
 | Nano keeps resetting | Servo or motors powered through the Nano. Give them their own supply with a shared ground. |
 | Robot drives in circles | One motor is wired backwards. Swap its two wires on the L298N. |

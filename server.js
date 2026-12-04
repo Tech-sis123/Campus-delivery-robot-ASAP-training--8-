@@ -19,6 +19,72 @@ const handle = app.getRequestHandler();
 const state = {
   order: null, // the current order, or null
 };
+
+// ---- Driving: a copy of ROS 2 teleop_twist_keyboard ----
+// Same keys, same default speeds (speed 0.5 m/s, turn 1.0 rad/s), same maths.
+// Source: https://github.com/ros2/teleop_twist_keyboard
+//    u    i    o
+//    j    k    l
+//    m    ,    .
+const MOVE_BINDINGS = {
+  i: [1, 0, 0, 0],
+  o: [1, 0, 0, -1],
+  j: [0, 0, 0, 1],
+  l: [0, 0, 0, -1],
+  u: [1, 0, 0, 1],
+  ",": [-1, 0, 0, 0],
+  ".": [-1, 0, 0, 1],
+  m: [-1, 0, 0, -1],
+  // Holonomic (strafing) keys, only useful on mecanum or omni wheels
+  O: [1, -1, 0, 0],
+  I: [1, 0, 0, 0],
+  J: [0, 1, 0, 0],
+  L: [0, -1, 0, 0],
+  U: [1, 1, 0, 0],
+  "<": [-1, 0, 0, 0],
+  ">": [-1, -1, 0, 0],
+  M: [-1, 1, 0, 0],
+  t: [0, 0, 1, 0],
+  b: [0, 0, -1, 0],
+};
+const SPEED_BINDINGS = {
+  q: [1.1, 1.1],
+  z: [0.9, 0.9],
+  w: [1.1, 1],
+  x: [0.9, 1],
+  e: [1, 1.1],
+  c: [1, 0.9],
+};
+const drive = { speed: 0.5, turn: 1.0, move: [0, 0, 0, 0], key: "k" };
+
+// Works out the Twist for a key, exactly like teleop_twist_keyboard's loop:
+// a move key sets the direction, a speed key scales speed/turn and keeps
+// the current direction, any other key (k) stops.
+function teleop(key) {
+  if (MOVE_BINDINGS[key]) {
+    drive.move = MOVE_BINDINGS[key];
+  } else if (SPEED_BINDINGS[key]) {
+    drive.speed *= SPEED_BINDINGS[key][0];
+    drive.turn *= SPEED_BINDINGS[key][1];
+  } else {
+    drive.move = [0, 0, 0, 0];
+  }
+  drive.key = key;
+  const [x, y, z, th] = drive.move;
+  const round = (n) => Math.round(n * 1e4) / 1e4;
+  return {
+    type: "cmd_vel",
+    key,
+    linear: { x: round(x * drive.speed), y: round(y * drive.speed), z: round(z * drive.speed) },
+    angular: { x: 0, y: 0, z: round(th * drive.turn) },
+    speed: round(drive.speed),
+    turn: round(drive.turn),
+  };
+}
+
+function stopRobot() {
+  toRobot(teleop("k"));
+}
 let robot = null; // the robot's socket, if connected
 const apps = new Set(); // every open browser tab
 let orderCount = 140;
@@ -29,7 +95,13 @@ function send(ws, msg) {
 }
 
 function publicState() {
-  return { type: "state", robotOnline: !!robot, order: state.order };
+  return {
+    type: "state",
+    robotOnline: !!robot,
+    order: state.order,
+    speed: Math.round(drive.speed * 100) / 100,
+    turn: Math.round(drive.turn * 100) / 100,
+  };
 }
 
 function broadcast() {
@@ -101,17 +173,17 @@ function handleAppMessage(ws, msg) {
     case "place_order":
       placeOrder(msg.order || {});
       break;
-    case "drive": {
-      const dir = msg.dir;
-      if (["forward", "back", "left", "right", "stop"].includes(dir)) {
-        toRobot({ type: "drive", dir });
-      }
+    case "teleop": {
+      // One key from the app's teleop pad, e.g. {"type":"teleop","key":"i"}
+      const key = typeof msg.key === "string" ? msg.key.slice(0, 1) : "k";
+      toRobot(teleop(key));
+      if (SPEED_BINDINGS[key]) broadcast(); // show the new speed/turn in the app
       break;
     }
     case "arrived":
       clearTimers();
       setStage("arrived");
-      toRobot({ type: "drive", dir: "stop" });
+      stopRobot();
       break;
     case "unlock":
       if (!state.order) return;
@@ -125,7 +197,7 @@ function handleAppMessage(ws, msg) {
     case "reset":
       clearTimers();
       state.order = null;
-      toRobot({ type: "drive", dir: "stop" });
+      stopRobot();
       broadcast();
       break;
     default:

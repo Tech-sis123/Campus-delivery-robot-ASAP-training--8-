@@ -14,6 +14,7 @@ function useRobotSocket() {
   const [robotOnline, setRobotOnline] = useState(false);
   const [order, setOrder] = useState(null);
   const [error, setError] = useState(null);
+  const [vel, setVel] = useState({ speed: 0.5, turn: 1.0 });
 
   useEffect(() => {
     let closed = false;
@@ -29,6 +30,7 @@ function useRobotSocket() {
         if (msg.type === "state") {
           setRobotOnline(msg.robotOnline);
           setOrder(msg.order);
+          if (typeof msg.speed === "number") setVel({ speed: msg.speed, turn: msg.turn });
         }
         if (msg.type === "error") setError(msg.message);
       };
@@ -51,7 +53,7 @@ function useRobotSocket() {
     if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
   }, []);
 
-  return { connected, robotOnline, order, error, setError, send };
+  return { connected, robotOnline, order, error, setError, send, vel };
 }
 
 /* ---------- Small icons ---------- */
@@ -65,8 +67,6 @@ function Icon({ d, size = 20, color = "currentColor", width = 2.2 }) {
 }
 const BACK = "M15 6l-6 6 6 6";
 const NEXT = "M9 6l6 6-6 6";
-const UP = "M6 15l6-6 6 6";
-const DOWN = "M6 9l6 6 6-6";
 const CHECK = "M5 12l5 5 9-10";
 
 /* ---------- Screens ---------- */
@@ -251,42 +251,77 @@ const STAGES = [
   { id: "arrived", title: "Arrived" },
 ];
 
-function DriveButton({ dir, label, d, send }) {
+// The robot is driven with the same keys as ROS 2 teleop_twist_keyboard:
+//    u    i    o
+//    j    k    l
+//    m    ,    .
+// Hold a key to keep moving (it is resent every 200 ms), let go to stop (k).
+const TELEOP_PAD = [
+  { key: "u", label: "Forward and turn left", d: "M17 17L7 7M7 15V7h8" },
+  { key: "i", label: "Forward", d: "M12 19V5M5 12l7-7 7 7" },
+  { key: "o", label: "Forward and turn right", d: "M7 17L17 7M9 7h8v8" },
+  { key: "j", label: "Turn left on the spot", d: "M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" },
+  { key: "k", label: "Stop" },
+  { key: "l", label: "Turn right on the spot", d: "M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5" },
+  { key: "m", label: "Back and turn", d: "M17 7L7 17M7 9v8h8" },
+  { key: ",", label: "Back", d: "M12 5v14M5 12l7 7 7-7" },
+  { key: ".", label: "Back and turn the other way", d: "M7 7l10 10M17 9v8H9" },
+];
+const MOVE_KEYS = ["u", "i", "o", "j", "l", "m", ",", "."];
+const SPEED_KEYS = ["q", "z", "w", "x", "e", "c"];
+const ARROW_ALIASES = { ArrowUp: "i", ArrowDown: ",", ArrowLeft: "j", ArrowRight: "l" };
+
+function TeleopButton({ k, label, d, send }) {
   const timer = useRef(null);
   const [active, setActive] = useState(false);
 
   const start = (e) => {
     e.preventDefault();
     setActive(true);
-    send({ type: "drive", dir });
+    send({ type: "teleop", key: k });
     clearInterval(timer.current);
-    timer.current = setInterval(() => send({ type: "drive", dir }), 200);
+    timer.current = setInterval(() => send({ type: "teleop", key: k }), 200);
   };
   const stop = () => {
     if (!timer.current) return;
     clearInterval(timer.current);
     timer.current = null;
     setActive(false);
-    send({ type: "drive", dir: "stop" });
+    send({ type: "teleop", key: "k" });
   };
   useEffect(() => () => clearInterval(timer.current), []);
 
   return (
     <button
       className={`drive ${active ? "active" : ""}`}
-      aria-label={label}
+      aria-label={`${label} (key ${k})`}
       onPointerDown={start}
       onPointerUp={stop}
       onPointerLeave={stop}
       onPointerCancel={stop}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <Icon d={d} size={26} color="#F5F5F2" width={2.6} />
+      <Icon d={d} size={24} color="#F5F5F2" width={2.4} />
+      <span className="keycap" aria-hidden="true">{k}</span>
     </button>
   );
 }
 
-function Tracking({ order, robotOnline, send, onHome }) {
+function SpeedRow({ name, down, up, send }) {
+  return (
+    <div className="speed-row">
+      <span className="speed-name">{name}</span>
+      <button className="speed-btn" aria-label={`${name} slower (key ${down})`} onClick={() => send({ type: "teleop", key: down })}>
+        −<span className="keycap dark" aria-hidden="true">{down}</span>
+      </button>
+      <button className="speed-btn" aria-label={`${name} faster (key ${up})`} onClick={() => send({ type: "teleop", key: up })}>
+        +<span className="keycap dark" aria-hidden="true">{up}</span>
+      </button>
+    </div>
+  );
+}
+
+function Tracking({ order, robotOnline, send, onHome, vel }) {
   const idx = STAGES.findIndex((s) => s.id === order.stage);
   const notes = {
     placed: `${order.vendor} accepted`,
@@ -297,14 +332,21 @@ function Tracking({ order, robotOnline, send, onHome }) {
   };
   const minutes = Math.max(1, 8 - idx * 2);
 
-  // Arrow keys work on a laptop too.
+  // On a laptop the real teleop keys work: u i o j k l m , . and q z w x e c.
+  // Arrow keys also work (up = i, down = ",", left = j, right = l).
   useEffect(() => {
-    const keys = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "left", ArrowRight: "right" };
+    const keyFor = (e) => ARROW_ALIASES[e.key] || e.key;
     const down = (e) => {
-      if (keys[e.key]) { e.preventDefault(); send({ type: "drive", dir: keys[e.key] }); }
-      if (e.key === " ") { e.preventDefault(); send({ type: "drive", dir: "stop" }); }
+      if (e.target instanceof HTMLInputElement) return;
+      const k = keyFor(e);
+      if (MOVE_KEYS.includes(k) || SPEED_KEYS.includes(k) || k === "k" || k === " ") {
+        e.preventDefault();
+        send({ type: "teleop", key: k === " " ? "k" : k });
+      }
     };
-    const up = (e) => { if (keys[e.key]) send({ type: "drive", dir: "stop" }); };
+    const up = (e) => {
+      if (MOVE_KEYS.includes(keyFor(e))) send({ type: "teleop", key: "k" });
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
@@ -345,21 +387,31 @@ function Tracking({ order, robotOnline, send, onHome }) {
 
       <div className="spacer" />
       <div style={{ margin: "16px 20px 20px", borderTop: `3px solid ${COLORS.blue}`, paddingTop: 14 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-          <div style={{ flex: 1 }}>
-            <p className="eyebrow" style={{ color: COLORS.blue, marginBottom: 4 }}>Guide the robot</p>
-            <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.4 }}>Demo mode. Hold an arrow to bring it to you.</p>
-          </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+          <p className="eyebrow" style={{ color: COLORS.blue }}>Guide the robot</p>
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 600 }} aria-live="polite">
+            {vel.speed.toFixed(2)} m/s · {vel.turn.toFixed(2)} rad/s
+          </p>
+        </div>
+        <p className="muted" style={{ margin: "4px 0 12px", fontSize: 13, lineHeight: 1.4 }}>
+          ROS 2 teleop keys. Hold to drive, let go to stop.
+        </p>
+        <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
           <div className="pad-grid">
-            <span />
-            <DriveButton dir="forward" label="Move forward" d={UP} send={send} />
-            <span />
-            <DriveButton dir="left" label="Turn left" d={BACK} send={send} />
-            <button className="drive stop" aria-label="Stop" onClick={() => send({ type: "drive", dir: "stop" })}>STOP</button>
-            <DriveButton dir="right" label="Turn right" d={NEXT} send={send} />
-            <span />
-            <DriveButton dir="back" label="Move back" d={DOWN} send={send} />
-            <span />
+            {TELEOP_PAD.map((b) =>
+              b.key === "k" ? (
+                <button key="k" className="drive stop" aria-label="Stop (key k)" onClick={() => send({ type: "teleop", key: "k" })}>
+                  STOP<span className="keycap dark" aria-hidden="true">k</span>
+                </button>
+              ) : (
+                <TeleopButton key={b.key} k={b.key} label={b.label} d={b.d} send={send} />
+              )
+            )}
+          </div>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 6 }}>
+            <SpeedRow name="All" down="z" up="q" send={send} />
+            <SpeedRow name="Move" down="x" up="w" send={send} />
+            <SpeedRow name="Turn" down="c" up="e" send={send} />
           </div>
         </div>
         <button className="primary" style={{ marginTop: 16 }} onClick={() => send({ type: "arrived" })}>
@@ -411,7 +463,7 @@ function Arrived({ order, send, error, onDone }) {
 /* ---------- The app ---------- */
 
 export default function Page() {
-  const { connected, robotOnline, order, error, setError, send } = useRobotSocket();
+  const { connected, robotOnline, order, error, setError, send, vel } = useRobotSocket();
   const [screen, setScreen] = useState("home");
   const [vendorId, setVendorId] = useState(VENDORS[0].id);
   const [carts, setCarts] = useState({});
@@ -453,7 +505,7 @@ export default function Page() {
       />
     );
   } else if (screen === "tracking" && order) {
-    view = <Tracking order={order} robotOnline={robotOnline} send={send} onHome={() => setScreen("home")} />;
+    view = <Tracking order={order} robotOnline={robotOnline} send={send} vel={vel} onHome={() => setScreen("home")} />;
   } else if (screen === "arrived" && order) {
     view = <Arrived order={order} send={send} error={error} onDone={goHome} />;
   } else if (screen === "tracking" || screen === "arrived") {
