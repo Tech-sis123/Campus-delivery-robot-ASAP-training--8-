@@ -103,7 +103,7 @@ class CampusBotBridge(Node):
 
     # ---- messages from the CampusBot server ----
 
-    def handle(self, msg):
+    def on_server_message(self, msg):
         kind = msg.get("type")
         if kind == "cmd_vel":
             self.publish_twist(msg.get("linear", {}), msg.get("angular", {}))
@@ -128,7 +128,7 @@ async def run(node):
             node.get_logger().info("Connected to the CampusBot server")
             await ws.send(json.dumps({"type": "log", "text": "ROS 2 bridge online"}))
             async for raw in ws:
-                node.handle(json.loads(raw))
+                node.on_server_message(json.loads(raw))
         except websockets.ConnectionClosed:
             node.get_logger().warn("Lost the server, stopping and retrying...")
             node.stop()
