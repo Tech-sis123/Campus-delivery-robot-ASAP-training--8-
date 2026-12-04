@@ -188,61 +188,41 @@ Wheels still off the table: place an order, hold the keys, tap **The robot reach
 
 ## 7. Using ROS 2 instead
 
-If your Pi runs ROS 2 (as in the ASAP sessions), you don't need the Nano maths at all: the app already sends the exact `/cmd_vel` Twist, so a small node can publish it as it is. Keep the laptop server and replace `robot_client.py` with something like this.
+If the robot is driven by a ROS 2 node, use `robot/ros2_bridge.py` **instead of** `robot_client.py` (run one or the other, not both). It publishes the app's commands on the same topic and in the same message type as `teleop_twist_keyboard`, so a node that already works with teleop works with the app unchanged.
 
-> A starting point, **not yet tested on the robot**. Check the topic names against your setup.
+| Topic | Type | What |
+|---|---|---|
+| `cmd_vel` | `geometry_msgs/Twist` | The exact Twist teleop would publish for the key pressed in the app |
+| `teleop_key` | `std_msgs/String` | The raw key, e.g. `"i"`, if your node wants keys instead |
+| `lid_cmd` | `std_msgs/Bool` | `true` = unlock the lid, `false` = lock |
+| `campusbot/order` | `std_msgs/String` | JSON of a new order (vendor, meeting point) |
 
-```python
-# ros2_bridge.py: CampusBot app -> /cmd_vel (geometry_msgs/Twist) and /lid_cmd
-import asyncio, json, threading
-import rclpy
-from rclpy.node import Node
-from geometry_msgs.msg import Twist
-from std_msgs.msg import Bool
-import websockets
+**Run it on the Pi** (with ROS 2 sourced, and the CampusBot server running):
 
-SERVER = "ws://192.168.1.20:3000/ws?role=robot"
-
-class Bridge(Node):
-    def __init__(self):
-        super().__init__("campusbot_bridge")
-        self.cmd = self.create_publisher(Twist, "cmd_vel", 10)
-        self.lid = self.create_publisher(Bool, "lid_cmd", 10)  # True = open
-
-    def publish_twist(self, m):
-        t = Twist()
-        t.linear.x, t.linear.y, t.linear.z = (float(m["linear"][k]) for k in "xyz")
-        t.angular.x, t.angular.y, t.angular.z = (float(m["angular"][k]) for k in "xyz")
-        self.cmd.publish(t)
-
-    def stop(self):
-        self.cmd.publish(Twist())
-
-async def run(node):
-    async for ws in websockets.connect(SERVER):
-        try:
-            async for raw in ws:
-                msg = json.loads(raw)
-                if msg["type"] == "cmd_vel":
-                    node.publish_twist(msg)
-                elif msg["type"] in ("lock", "unlock"):
-                    node.lid.publish(Bool(data=msg["type"] == "unlock"))
-        except websockets.ConnectionClosed:
-            node.stop()
-
-def main():
-    rclpy.init()
-    node = Bridge()
-    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
-    asyncio.run(run(node))
-
-if __name__ == "__main__":
-    main()
+```bash
+source /opt/ros/jazzy/setup.bash
+pip install websockets          # once
+python3 robot/ros2_bridge.py
 ```
 
-To check it matches: run `ros2 topic echo /cmd_vel` and press the same key in the app and in `ros2 run teleop_twist_keyboard teleop_twist_keyboard`. The messages should be identical.
+By default it connects to a server on the same Pi at port 3000. Change it, or the topic, the same way as any ROS 2 node:
 
-Keep a stop-on-silence timeout in whatever node reads `/cmd_vel`, the same way the Nano does.
+```bash
+# server on another port or machine
+python3 robot/ros2_bridge.py --ros-args -p server:="ws://localhost:4000/ws?role=robot"
+
+# your node listens on a different topic
+python3 robot/ros2_bridge.py --ros-args -r cmd_vel:=/my_robot/cmd_vel
+
+# your node wants TwistStamped (same option as teleop)
+python3 robot/ros2_bridge.py --ros-args -p stamped:=true -p frame_id:=base_link
+```
+
+**Check it matches teleop:** in one terminal run `ros2 topic echo /cmd_vel`. Press `i` in the app, then press `i` in `ros2 run teleop_twist_keyboard teleop_twist_keyboard`. The two messages should be identical.
+
+**Safety:** if no command arrives for 0.6 s while the robot is moving (Wi-Fi drop, app closed), the bridge publishes a stop. Change it with `-p timeout:=1.0`.
+
+This node was tested against the CampusBot server with a stand-in for `rclpy`, not yet on a real ROS 2 install. If anything fails on the Pi, the first thing to check is that ROS 2 is sourced in that terminal.
 
 ## 8. Troubleshooting
 

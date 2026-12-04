@@ -9,6 +9,7 @@ Everything runs from this one repo:
 | Web app | `app/` | The phone app: pick a vendor, order, track the robot, unlock the lid |
 | Server | `server.js` | Serves the app and a WebSocket at `/ws` that links the phones to the robot |
 | Robot client | `robot/robot_client.py` | Runs on the Raspberry Pi and passes commands to the Arduino |
+| ROS 2 bridge | `robot/ros2_bridge.py` | Use instead of the robot client when a ROS 2 node drives the robot: publishes `cmd_vel` like teleop |
 | Firmware | `robot/arduino/campusbot/campusbot.ino` | Runs on the Arduino Nano and drives the L298N motors and the lid lock |
 
 ```
@@ -107,6 +108,8 @@ python3 robot_client.py --server "ws://192.168.1.20:3000/ws?role=robot"
 The app's status bar turns green: **Robot 01 is free at Iya Moria**.
 
 No Arduino handy? Add `--no-serial` and the Pi just prints the commands it would send.
+
+**Driving with ROS 2?** Run `python3 robot/ros2_bridge.py` instead of `robot_client.py`. It publishes the app's controls on `cmd_vel` exactly like `teleop_twist_keyboard`. Details in [INTEGRATION.md](INTEGRATION.md), section 7.
 
 ---
 
