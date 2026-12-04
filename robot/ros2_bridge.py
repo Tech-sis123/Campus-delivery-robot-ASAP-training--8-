@@ -10,7 +10,7 @@ connects to the server and publishes it on cmd_vel, so any node that works
 with teleop_twist_keyboard works with the app with no changes.
 
 Publishes:
-  cmd_vel            geometry_msgs/Twist (or TwistStamped with stamped:=true)
+  cmd_vel            geometry_msgs/TwistStamped (or Twist with stamped:=false)
   teleop_key         std_msgs/String   the raw key pressed, e.g. "i"
   lid_cmd            std_msgs/Bool     True = unlock the lid, False = lock
   campusbot/order    std_msgs/String   JSON of a new order
@@ -26,7 +26,8 @@ Your node listens on another topic? Remap it, as with teleop:
 
 Parameters (same names as teleop_twist_keyboard where they overlap):
   server      WebSocket address of the CampusBot server
-  stamped     publish TwistStamped instead of Twist (default false)
+  stamped     publish TwistStamped (default true, what ROS 2 Jazzy's
+              diff_drive_controller expects). Use false for plain Twist.
   frame_id    frame_id for TwistStamped (default "")
   timeout     seconds without a command before sending a stop (default 0.6)
 """
@@ -48,7 +49,7 @@ class CampusBotBridge(Node):
     def __init__(self):
         super().__init__("campusbot_bridge")
         self.server = self.declare_parameter("server", "ws://localhost:3000/ws?role=robot").value
-        self.stamped = self.declare_parameter("stamped", False).value
+        self.stamped = self.declare_parameter("stamped", True).value
         self.frame_id = self.declare_parameter("frame_id", "").value
         self.timeout = float(self.declare_parameter("timeout", 0.6).value)
 
@@ -65,7 +66,8 @@ class CampusBotBridge(Node):
         self._moving = False
         self.create_timer(0.1, self._watchdog)
 
-        self.get_logger().info(f"Publishing app commands on cmd_vel, server {self.server}")
+        kind = "TwistStamped" if self.stamped else "Twist"
+        self.get_logger().info(f"Publishing app commands on cmd_vel as {kind}, server {self.server}")
 
     # ---- publishing ----
 

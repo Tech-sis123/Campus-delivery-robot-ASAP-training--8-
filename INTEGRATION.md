@@ -192,7 +192,7 @@ If the robot is driven by a ROS 2 node, use `robot/ros2_bridge.py` **instead of*
 
 | Topic | Type | What |
 |---|---|---|
-| `cmd_vel` | `geometry_msgs/Twist` | The exact Twist teleop would publish for the key pressed in the app |
+| `cmd_vel` | `geometry_msgs/TwistStamped` | The exact message `teleop_twist_keyboard --ros-args -p stamped:=true` would publish for the key pressed in the app |
 | `teleop_key` | `std_msgs/String` | The raw key, e.g. `"i"`, if your node wants keys instead |
 | `lid_cmd` | `std_msgs/Bool` | `true` = unlock the lid, `false` = lock |
 | `campusbot/order` | `std_msgs/String` | JSON of a new order (vendor, meeting point) |
@@ -214,11 +214,13 @@ python3 robot/ros2_bridge.py --ros-args -p server:="ws://localhost:4000/ws?role=
 # your node listens on a different topic
 python3 robot/ros2_bridge.py --ros-args -r cmd_vel:=/my_robot/cmd_vel
 
-# your node wants TwistStamped (same option as teleop)
-python3 robot/ros2_bridge.py --ros-args -p stamped:=true -p frame_id:=base_link
+# your node wants a plain Twist instead of TwistStamped
+python3 robot/ros2_bridge.py --ros-args -p stamped:=false
 ```
 
-**Check it matches teleop:** in one terminal run `ros2 topic echo /cmd_vel`. Press `i` in the app, then press `i` in `ros2 run teleop_twist_keyboard teleop_twist_keyboard`. The two messages should be identical.
+**Match the message type to your controller.** ROS 2 Jazzy's `diff_drive_controller` expects `TwistStamped`, so the bridge sends that by default, the same as `teleop_twist_keyboard --ros-args -p stamped:=true`. If you drive your robot with plain teleop (no `stamped:=true`), run the bridge with `-p stamped:=false`. A wrong type fails silently: the controller just ignores the messages. `ros2 topic info /cmd_vel` shows which type each side uses.
+
+**Check it matches teleop:** in one terminal run `ros2 topic echo /cmd_vel`. Press `i` in the app, then press `i` in `ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true`. The two messages should be identical.
 
 **Safety:** if no command arrives for 0.6 s while the robot is moving (Wi-Fi drop, app closed), the bridge publishes a stop. Change it with `-p timeout:=1.0`.
 
