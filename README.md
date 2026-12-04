@@ -15,6 +15,8 @@ Everything runs from this one repo:
 Phone (browser) ──Wi-Fi──▶ Laptop: server.js :3000 ◀──Wi-Fi── Raspberry Pi ──USB──▶ Arduino Nano ──▶ L298N + motors, lid
 ```
 
+See [INTEGRATION.md](INTEGRATION.md) for wiring and step-by-step robot bring-up.
+
 No internet is needed at the demo. The laptop, the phone and the robot just have to be on the **same Wi-Fi or hotspot**.
 
 ---
