@@ -53,6 +53,26 @@ Changing the code while you work? Use `npm run dev` instead, which reloads on sa
 
 > If the phone can't open the page, the laptop's firewall is probably blocking port 3000. Allow Node.js through the firewall, or turn the hotspot's client isolation off.
 
+## Option: put it online with Render
+
+Prefer a public link over running it on a laptop? The repo deploys to [Render](https://render.com) as it is, WebSockets included.
+
+1. Sign in to Render with GitHub.
+2. Click **New → Blueprint**, pick this repo, and click **Apply**. Render reads `render.yaml` and builds it.
+3. When it's live you get a link like `https://campusbot-xxxx.onrender.com`. Open it on any phone, on any network.
+4. The robot connects to the same address with `wss` instead of `https`:
+
+```bash
+python3 robot_client.py --server "wss://campusbot-xxxx.onrender.com/ws?role=robot"
+```
+
+Things to know about Render's free plan:
+- It **goes to sleep after 15 minutes** with no traffic and takes **about a minute to wake up**. Open the link a few minutes before you present.
+- The Pi and the phones now need **internet** (mobile data or Wi-Fi), not a shared network.
+- Orders are kept in memory, so they reset whenever the service restarts or sleeps. That's fine for a demo.
+
+The laptop setup above still works too, and it's the safer choice if the venue's internet is weak.
+
 ## 3. Set up the robot
 
 ### Arduino Nano (once)

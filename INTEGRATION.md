@@ -24,6 +24,7 @@ Arduino Nano: robot/arduino/campusbot/campusbot.ino
 - The **Pi** only passes messages along. It does no driving logic.
 - The **Nano** turns one-letter commands into motor and lid movements.
 - The laptop, phone and Pi must be on the **same Wi-Fi or hotspot**. No internet is needed.
+- **Hosted on Render instead?** Then the "laptop" is the Render link. The Pi connects to `wss://<your-app>.onrender.com/ws?role=robot` and needs internet. Everything else in this guide is the same. See the README's Render section.
 
 ## 2. What you need
 

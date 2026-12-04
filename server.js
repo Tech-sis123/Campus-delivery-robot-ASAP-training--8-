@@ -208,6 +208,11 @@ app.prepare().then(() => {
   server.listen(port, "0.0.0.0", () => {
     console.log(`\nCampusBot is running (${prod ? "production" : "development"})`);
     console.log(`  On this laptop:  http://localhost:${port}`);
+    const publicUrl = process.env.RENDER_EXTERNAL_URL; // set by Render
+    if (publicUrl) {
+      console.log(`  App:             ${publicUrl}`);
+      console.log(`  Robot connects:  ${publicUrl.replace(/^http/, "ws")}/ws?role=robot`);
+    }
     for (const ip of lanAddresses()) {
       console.log(`  On a phone:      http://${ip}:${port}`);
       console.log(`  Robot connects:  ws://${ip}:${port}/ws?role=robot`);
