@@ -67,7 +67,13 @@ class CampusBotBridge(Node):
         self.create_timer(0.1, self._watchdog)
 
         kind = "TwistStamped" if self.stamped else "Twist"
+        self._last_key = None
         self.get_logger().info(f"Publishing app commands on cmd_vel as {kind}, server {self.server}")
+        if "localhost" in self.server or "127.0.0.1" in self.server:
+            self.get_logger().warn(
+                "server is localhost, so this only works if the CampusBot server runs on THIS machine. "
+                "If it runs on your laptop, pass -p server:=\"ws://<laptop-ip>:<port>/ws?role=robot\""
+            )
 
     # ---- publishing ----
 
@@ -110,9 +116,12 @@ class CampusBotBridge(Node):
         if kind == "cmd_vel":
             self.publish_twist(msg.get("linear", {}), msg.get("angular", {}))
             self.key_pub.publish(String(data=str(msg.get("key", ""))))
-            self.get_logger().debug(
-                f"key {msg.get('key')!r}: linear.x={msg['linear']['x']} angular.z={msg['angular']['z']}"
-            )
+            key = msg.get("key")
+            if key != self._last_key:  # log on change only, not on every resend
+                self._last_key = key
+                self.get_logger().info(
+                    f"key {key!r}: linear.x={msg['linear']['x']} angular.z={msg['angular']['z']} -> published on cmd_vel"
+                )
         elif kind == "lock":
             self.lid_pub.publish(Bool(data=False))
             self.get_logger().info("Lid: lock")

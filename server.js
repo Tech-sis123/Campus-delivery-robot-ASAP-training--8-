@@ -109,7 +109,20 @@ function broadcast() {
   for (const ws of apps) send(ws, msg);
 }
 
+let lastLoggedKey = null;
 function toRobot(msg) {
+  if (msg.type === "cmd_vel") {
+    // Log only when the key changes, so holding a key does not flood the terminal.
+    if (msg.key !== lastLoggedKey) {
+      lastLoggedKey = msg.key;
+      console.log(
+        `[teleop] key ${JSON.stringify(msg.key)} -> linear.x ${msg.linear.x}, angular.z ${msg.angular.z} ` +
+          (robot ? "(sent to robot)" : "(ROBOT NOT CONNECTED, nothing sent)")
+      );
+    }
+    if (robot) send(robot, msg);
+    return;
+  }
   if (robot) send(robot, msg);
   else console.log("[robot offline] would send:", msg);
 }
